@@ -31,6 +31,23 @@ final class HistoryStoreTests: XCTestCase {
         }
     }
 
+    func testSearchTreatsWildcardCharactersLiterally() throws {
+        try withStore { store in
+            let space = UUID()
+            let literalPercent = URL(string: "https://example.com/percent")!
+            let otherPercent = URL(string: "https://example.com/other-percent")!
+            let literalUnderscore = URL(string: "https://example.com/underscore")!
+            let otherUnderscore = URL(string: "https://example.com/other-underscore")!
+            store.record(literalPercent, title: "100% coverage", space: space)
+            store.record(otherPercent, title: "1000 coverage", space: space)
+            store.record(literalUnderscore, title: "under_score literal", space: space)
+            store.record(otherUnderscore, title: "underXscore other", space: space)
+
+            XCTAssertEqual(store.search("100%", space: space, limit: 6).map(\.url), [literalPercent])
+            XCTAssertEqual(store.search("under_score", space: space, limit: 6).map(\.url), [literalUnderscore])
+        }
+    }
+
     func testQueriesStayWithinTheirSpace() throws {
         try withStore { store in
             let home = UUID()
