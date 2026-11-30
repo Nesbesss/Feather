@@ -28,6 +28,13 @@ final class URLInputTests: XCTestCase {
         XCTAssertEqual(url("localhost:3000")?.0, "http://localhost:3000")
         XCTAssertEqual(url("192.168.1.10/admin")?.0, "http://192.168.1.10/admin")
         XCTAssertEqual(url("app.localhost")?.0, "http://app.localhost")
+        XCTAssertEqual(url("[::1]:3000")?.0, "http://[::1]:3000")
+        XCTAssertEqual(url("[2001:db8::5]/admin")?.0, "http://[2001:db8::5]/admin")
+    }
+
+    func testFullyQualifiedDomainWithTrailingDotIsAHost() {
+        XCTAssertEqual(url("example.com.")?.0, "https://example.com.")
+        XCTAssertEqual(url("www.example.com./path")?.0, "https://www.example.com./path")
     }
 
     func testHostWithPortIsNotAScheme() {
