@@ -228,10 +228,12 @@ final class TabLifecycle {
         let liveCount = state.liveTabs.count
         var facts: [TabFacts] = []
         var documents: [UUID: (view: WKWebView, id: UUID)] = [:]
+        var tabsByID: [UUID: Tab] = [:]
         for space in state.spaces {
             for tab in space.allTabs {
                 guard let webView = tab.webView else { continue }
                 documents[tab.id] = (webView, tab.documentID)
+                tabsByID[tab.id] = tab
                 let visible = state.window(showing: tab) != nil
                 var fact = TabFacts(id: tab.id, isLive: true, isVisible: visible, lastActive: tab.lastActive,
                                     inVisibleSpace: shownSpaces.contains(space.id), footprint: tab.footprint)
@@ -253,10 +255,11 @@ final class TabLifecycle {
                 facts.append(fact)
             }
         }
+        let factsByID = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0) })
         for decision in policy.tabsToSleep(facts, now: now, pressure: pressure) {
-            if let tab = state.tab(id: decision.id),
+            if let tab = tabsByID[decision.id],
                state.settings.policy == configuredPolicy,
-               let original = facts.first(where: { $0.id == decision.id }), tab.lastActive == original.lastActive,
+               let original = factsByID[decision.id], tab.lastActive == original.lastActive,
                let document = documents[tab.id], tab.webView === document.view, tab.documentID == document.id {
                 await sleep(tab, reason: decision.reason)
             }

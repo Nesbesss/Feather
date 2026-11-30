@@ -258,7 +258,8 @@ final class BrowserState {
     func moveTabs(in space: Space, among section: [Tab], from source: IndexSet, to destination: Int) {
         var reordered = section
         reordered.move(fromOffsets: source, toOffset: destination)
-        let slots = space.tabs.indices.filter { index in section.contains { $0 === space.tabs[index] } }
+        let identities = Set(section.map(ObjectIdentifier.init))
+        let slots = space.tabs.indices.filter { identities.contains(ObjectIdentifier(space.tabs[$0])) }
         for (slot, tab) in zip(slots, reordered) { space.tabs[slot] = tab }
         scheduleSave()
     }
@@ -299,11 +300,18 @@ final class BrowserState {
 
     /// Next tab to show when `tab` goes away: below it, else above it, else pinned.
     private func nextTab(after tab: Tab, in space: Space, excluding window: WindowState?) -> Tab? {
-        let candidates = space.allTabs.filter { $0 !== tab && (self.window(showing: $0) == nil || self.window(showing: $0) === window) }
         let list = space.allTabs
-        guard let index = list.firstIndex(where: { $0 === tab }) else { return candidates.first }
-        let after = list[(index + 1)...].first { tab in candidates.contains { $0 === tab } }
-        let before = list[..<index].last { tab in candidates.contains { $0 === tab } }
+        var available: Set<ObjectIdentifier> = []
+        var firstAvailable: Tab?
+        for candidate in list where candidate !== tab {
+            let owner = self.window(showing: candidate)
+            guard owner == nil || owner === window else { continue }
+            available.insert(ObjectIdentifier(candidate))
+            if firstAvailable == nil { firstAvailable = candidate }
+        }
+        guard let index = list.firstIndex(where: { $0 === tab }) else { return firstAvailable }
+        let after = list[(index + 1)...].first { available.contains(ObjectIdentifier($0)) }
+        let before = list[..<index].last { available.contains(ObjectIdentifier($0)) }
         return after ?? before
     }
 
@@ -313,7 +321,8 @@ final class BrowserState {
     func newGroup(named name: String, with tabs: [Tab], in space: Space) -> TabGroup {
         let group = TabGroup(name: name, automatic: false)
         space.groups.append(group)
-        for tab in tabs where space.tabs.contains(where: { $0 === tab }) {
+        let members = Set(space.tabs.map(ObjectIdentifier.init))
+        for tab in tabs where members.contains(ObjectIdentifier(tab)) {
             tab.groupID = group.id
             tab.noAutoGroup = false
         }
