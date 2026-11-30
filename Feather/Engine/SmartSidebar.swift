@@ -11,6 +11,8 @@ final class SmartSidebar {
     private(set) var layoutHides: [String: Bool] = [:]
     /// Sites Apple Intelligence is being asked about; the sidebar stays as it is meanwhile.
     private(set) var pending: Set<String> = []
+    /// Requests that are still running, including after `pending` times out for display purposes.
+    @ObservationIgnored private var requestsInFlight: Set<String> = []
 
     @ObservationIgnored private unowned let state: BrowserState
 
@@ -39,9 +41,10 @@ final class SmartSidebar {
     private func askIfNeeded(host: String, title: String, layout: PageLayout) {
         let settings = state.settings
         guard settings.sidebarMode == .smart, settings.sidebarUsesAI, layout.suggestsHiding,
-              settings.sidebarAdvice[host] == nil, settings.sidebarOverrides[host] == nil, !pending.contains(host),
-              AppleIntelligence.shared.isAvailable else { return }
+              settings.sidebarAdvice[host] == nil, settings.sidebarOverrides[host] == nil,
+              !pending.contains(host), !requestsInFlight.contains(host), AppleIntelligence.shared.isAvailable else { return }
         pending.insert(host)
+        requestsInFlight.insert(host)
         // The first answer can take a while as the model loads; don't hold the sidebar that long.
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.pending.remove(host) }
         Task {
@@ -49,6 +52,7 @@ final class SmartSidebar {
                 settings.setSidebarAdvice(host, hide)
             }
             pending.remove(host)
+            requestsInFlight.remove(host)
         }
     }
 
