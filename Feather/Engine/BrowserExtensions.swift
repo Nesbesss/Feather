@@ -182,7 +182,7 @@ private final class BrowserExtensionProfile: NSObject, WKWebExtensionControllerD
             await previous?.value
             guard let self, !self.stopped else { return }
             let entries = self.store.entries.filter(\.enabled)
-            let entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+            let entriesByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let ids = Set(entries.map(\.id))
             for (id, context) in self.contexts where !ids.contains(id) || self.versions[id] != entriesByID[id]?.version {
                 self.closePanels(for: context)
