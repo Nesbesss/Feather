@@ -34,6 +34,7 @@ final class YouTubeExtras: NSObject, WKScriptMessageHandlerWithReply {
         (() => {
           if (!/(^|\\.)youtube\\.com$/.test(location.hostname) || window.__featherSponsor) return;
           let videoId = null, segments = [], skipped = new Set();
+          let seenHref = location.href, playerElement = null, videoElement = null;
           const post = (message) => webkit.messageHandlers.\(messageName).postMessage(message);
           const currentId = () => { try { const u = new URL(location.href); return u.pathname === '/watch' ? u.searchParams.get('v') : null; } catch (e) { return null; } };
           const refresh = async () => {
@@ -43,14 +44,30 @@ final class YouTubeExtras: NSObject, WKScriptMessageHandlerWithReply {
             if (!id) return;
             try { const reply = await post({ type: 'segments', videoId: id }); if (videoId === id && Array.isArray(reply)) segments = reply; } catch (e) {}
           };
-          const mainVideo = () => document.querySelector('#movie_player video') || document.querySelector('video');
-          document.addEventListener('yt-navigate-finish', refresh);
+          const moviePlayer = () => {
+            if (playerElement && playerElement.isConnected) return playerElement;
+            playerElement = document.getElementById('movie_player');
+            return playerElement;
+          };
+          const mainVideo = () => {
+            if (videoElement && videoElement.isConnected) return videoElement;
+            const player = moviePlayer();
+            videoElement = (player && player.querySelector('video')) || document.querySelector('video');
+            return videoElement;
+          };
+          const navigation = () => {
+            seenHref = location.href;
+            playerElement = null;
+            videoElement = null;
+            refresh();
+          };
+          document.addEventListener('yt-navigate-finish', navigation);
           // Media events don't bubble, so listen in the capture phase.
           document.addEventListener('timeupdate', (event) => {
             const video = event.target;
             if (!(video instanceof HTMLVideoElement)) return;
-            refresh();
-            if (!segments.length || video !== mainVideo() || document.querySelector('#movie_player.ad-showing')) return;
+            if (location.href !== seenHref) navigation();
+            if (!segments.length || video !== mainVideo() || (moviePlayer() && moviePlayer().classList.contains('ad-showing'))) return;
             const t = video.currentTime;
             for (const s of segments) {
               if (t >= s.start && t < s.end - 0.5 && !skipped.has(s.uuid)) {
