@@ -59,10 +59,13 @@ final class HistoryStore {
     }
 
     func search(_ text: String, space: UUID, limit: Int) -> [Entry] {
-        let pattern = "%" + text.replacingOccurrences(of: "%", with: "") + "%"
+        let escaped = text.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
+        let pattern = "%" + escaped + "%"
         var entries: [Entry] = []
         query("""
-            SELECT url, title FROM history WHERE space = ? AND (url LIKE ? OR title LIKE ?)
+            SELECT url, title FROM history WHERE space = ?
+            AND (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')
             ORDER BY visits DESC, last DESC LIMIT ?
             """, [space.uuidString, pattern, pattern, limit]) { statement in
             if let url = URL(string: String(cString: sqlite3_column_text(statement, 0))) {
