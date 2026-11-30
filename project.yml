@@ -100,6 +100,7 @@ targets:
       - path: Feather/Engine/SidebarPolicy.swift
       - path: Feather/Engine/TabClustering.swift
       - path: Feather/Engine/HDBSCAN.swift
+      - path: Feather/Engine/DownloadDestinationAllocator.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.nesbes.FeatherTests
