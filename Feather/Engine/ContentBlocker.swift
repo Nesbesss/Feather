@@ -63,9 +63,10 @@ final class ContentBlocker {
                 // hashing, and UTF-8 decoding off the main actor; compilation
                 // already runs inside WebKit, but preparing its input used to
                 // stall startup and the first navigation here.
-                guard let source = await Task.detached(priority: .utility, operation: {
+                let preparation = Task.detached(priority: .utility) { () -> BundledRuleSource? in
                     try? BundledRuleSource(contentsOf: url)
-                }).value else {
+                }
+                guard let source = await preparation.value else {
                     let error = "Missing bundled Blocklist/\(name).json"
                     errors.append(error)
                     log.error("\(error, privacy: .public)")
