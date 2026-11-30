@@ -233,7 +233,7 @@ final class TabLifecycle {
             for tab in space.allTabs {
                 guard let webView = tab.webView else { continue }
                 documents[tab.id] = (webView, tab.documentID)
-                tabsByID[tab.id] = tab
+                if tabsByID[tab.id] == nil { tabsByID[tab.id] = tab }
                 let visible = state.window(showing: tab) != nil
                 var fact = TabFacts(id: tab.id, isLive: true, isVisible: visible, lastActive: tab.lastActive,
                                     inVisibleSpace: shownSpaces.contains(space.id), footprint: tab.footprint)
@@ -255,7 +255,7 @@ final class TabLifecycle {
                 facts.append(fact)
             }
         }
-        let factsByID = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0) })
+        let factsByID = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for decision in policy.tabsToSleep(facts, now: now, pressure: pressure) {
             if let tab = tabsByID[decision.id],
                state.settings.policy == configuredPolicy,
