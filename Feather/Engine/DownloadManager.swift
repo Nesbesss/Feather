@@ -22,6 +22,7 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
     @ObservationIgnored private var ids: [ObjectIdentifier: UUID] = [:]
     @ObservationIgnored private var running: [UUID: WKDownload] = [:]
     @ObservationIgnored private var observations: [UUID: NSKeyValueObservation] = [:]
+    @ObservationIgnored private var destinations = DownloadDestinationAllocator()
 
     var active: Item? { items.last { $0.isActive } }
 
@@ -40,7 +41,7 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String) async -> URL? {
         let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        let destination = Self.uniqueURL(in: folder, for: suggestedFilename)
+        let destination = destinations.destination(in: folder, for: suggestedFilename)
         update(download) {
             $0.filename = destination.lastPathComponent
             $0.destination = destination
@@ -56,6 +57,7 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
         if let item = item(for: download) {
             if let url = item.destination {
                 DistributedNotificationCenter.default().post(name: .init("com.apple.DownloadFileFinished"), object: url.path)
+                destinations.release(url)
             }
             onFinish?(item)
         }
@@ -64,6 +66,7 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         update(download) { $0.failed = true }
+        if let url = item(for: download)?.destination { destinations.release(url) }
         finish(download)
     }
 
@@ -78,13 +81,18 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
     /// Stops a download and removes its partial file.
     func cancel(_ item: Item) {
         guard let download = running[item.id] else { return }
+        let destination = item.destination
         updateItem(item.id) {
             $0.failed = true
             $0.cancelled = true
         }
         finish(download)
-        download.cancel { _ in }
-        if let destination = item.destination { try? FileManager.default.removeItem(at: destination) }
+        download.cancel { [weak self] _ in
+            DispatchQueue.main.async {
+                if let destination { try? FileManager.default.removeItem(at: destination) }
+                if let destination { self?.destinations.release(destination) }
+            }
+        }
     }
 
     func clearFinished() {
@@ -110,16 +118,4 @@ final class DownloadManager: NSObject, WKDownloadDelegate {
         }
     }
 
-    private static func uniqueURL(in folder: URL, for filename: String) -> URL {
-        let name = filename.isEmpty ? "Download" : filename
-        var candidate = folder.appendingPathComponent(name)
-        let base = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
-        var counter = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(counter)" : "\(base) \(counter).\(ext)")
-            counter += 1
-        }
-        return candidate
-    }
 }
