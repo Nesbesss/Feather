@@ -28,7 +28,7 @@ nonisolated enum URLInput {
         if text.contains(where: \.isWhitespace) { return .search(text) }
 
         let host = hostPart(of: text)
-        if host == "localhost" || host.hasSuffix(".localhost") || isIPv4(host) {
+        if host == "localhost" || host.hasSuffix(".localhost") || isIPv4(host) || isIPv6Literal(host) {
             return URL(string: "http://" + text).map { .url($0, fallbacks: []) } ?? .search(text)
         }
         if looksLikeDomain(host), let https = URL(string: "https://" + text) {
@@ -59,6 +59,9 @@ nonisolated enum URLInput {
     static func hostPart(of text: String) -> String {
         let authority = text.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
         let host = authority.split(separator: "@").last.map(String.init) ?? String(authority)
+        if host.hasPrefix("["), let closing = host.firstIndex(of: "]") {
+            return String(host[...closing]).lowercased()
+        }
         return (host.split(separator: ":").first.map(String.init) ?? host).lowercased()
     }
 
@@ -67,8 +70,15 @@ nonisolated enum URLInput {
         return parts.count == 4 && parts.allSatisfy { UInt8($0) != nil }
     }
 
+    /// Bracketed literal as written in a URL (`[::1]`). Full address validation is left to URL.
+    static func isIPv6Literal(_ host: String) -> Bool {
+        guard host.hasPrefix("["), host.hasSuffix("]") else { return false }
+        return host.dropFirst().dropLast().contains(":")
+    }
+
     static func looksLikeDomain(_ host: String) -> Bool {
-        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let normalized = host.hasSuffix(".") ? String(host.dropLast()) : host
+        let labels = normalized.split(separator: ".", omittingEmptySubsequences: false)
         guard labels.count >= 2, let tld = labels.last else { return false }
         let validLabels = labels.allSatisfy { label in
             !label.isEmpty && !label.hasPrefix("-") && !label.hasSuffix("-")
