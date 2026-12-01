@@ -67,7 +67,18 @@ nonisolated enum HDBSCAN {
         }
         let top = nextNode - 1
         func lambda(_ distance: Double) -> Double { 1 / max(distance, 1e-9) }
-        func leaves(_ node: Int) -> [Int] { node < n ? [node] : children[node].flatMap(leaves) }
+        func leaves(_ node: Int) -> [Int] {
+            var result: [Int] = []
+            var stack = [node]
+            while let current = stack.popLast() {
+                if current < n {
+                    result.append(current)
+                } else {
+                    stack.append(contentsOf: children[current].reversed())
+                }
+            }
+            return result
+        }
 
         // Condensed tree: follow each cluster down, dropping branches smaller than the minimum.
         struct Cluster {
@@ -104,13 +115,21 @@ nonisolated enum HDBSCAN {
         }
         condense(top, into: 0)
 
+        // Children are always created after their parents, so one reverse pass
+        // counts every subtree without recursively rebuilding the same member
+        // lists while scoring and selecting clusters.
+        var memberCounts = [Int](repeating: 0, count: clusters.count)
+        for c in clusters.indices.reversed() {
+            memberCounts[c] = clusters[c].exits.count + clusters[c].children.reduce(0) { $0 + memberCounts[$1] }
+        }
+
         // Stability, then excess-of-mass selection from the leaves up (never the root).
         func members(_ c: Int) -> [Int] { clusters[c].exits.map(\.point) + clusters[c].children.flatMap(members) }
         var stability = [Double](repeating: 0, count: clusters.count)
         for c in clusters.indices {
             let birth = clusters[c].birth
             stability[c] = clusters[c].exits.reduce(0) { $0 + ($1.lambda - birth) }
-                + clusters[c].children.reduce(0) { $0 + Double(members($1).count) * (clusters[$1].birth - birth) }
+                + clusters[c].children.reduce(0) { $0 + Double(memberCounts[$1]) * (clusters[$1].birth - birth) }
         }
         var selected = Set<Int>()
         var score = stability
