@@ -3,6 +3,17 @@ import Foundation
 import WebKit
 import os
 
+private nonisolated struct BundledRuleSource: Sendable {
+    let json: String
+    let digest: String
+
+    init(contentsOf url: URL) throws {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        json = String(decoding: data, as: UTF8.self)
+        digest = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// Loads the bundled ad/tracker rule lists into WebKit. Lists are compiled once
 /// and cached by `WKContentRuleListStore` (memory-mapped and shared by all
 /// WebContent processes), keyed by a hash of their JSON.
@@ -42,15 +53,26 @@ final class ContentBlocker {
             var wanted: Set<String> = []
             var errors: [String] = []
             for name in Self.bundledLists {
-                guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Blocklist"),
-                      let data = try? Data(contentsOf: url) else {
+                guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Blocklist") else {
                     let error = "Missing bundled Blocklist/\(name).json"
                     errors.append(error)
                     log.error("\(error, privacy: .public)")
                     continue
                 }
-                let digest = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
-                let identifier = "feather.\(name).\(digest)"
+                // The network list is several megabytes. Keep the file read,
+                // hashing, and UTF-8 decoding off the main actor; compilation
+                // already runs inside WebKit, but preparing its input used to
+                // stall startup and the first navigation here.
+                let preparation = Task.detached(priority: .utility) { () -> BundledRuleSource? in
+                    try? BundledRuleSource(contentsOf: url)
+                }
+                guard let source = await preparation.value else {
+                    let error = "Missing bundled Blocklist/\(name).json"
+                    errors.append(error)
+                    log.error("\(error, privacy: .public)")
+                    continue
+                }
+                let identifier = "feather.\(name).\(source.digest)"
                 wanted.insert(identifier)
                 if let list = await store.lookUp(identifier) {
                     lists.append(list)
@@ -58,7 +80,7 @@ final class ContentBlocker {
                 }
                 let started = Date()
                 do {
-                    if let list = try await store.compile(identifier, json: String(decoding: data, as: UTF8.self)) {
+                    if let list = try await store.compile(identifier, json: source.json) {
                         lists.append(list)
                         log.info("Compiled \(name) in \(Date().timeIntervalSince(started), format: .fixed(precision: 1)) s")
                     } else {
