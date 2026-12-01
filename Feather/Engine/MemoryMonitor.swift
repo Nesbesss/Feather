@@ -122,10 +122,15 @@ final class MemoryMonitor {
     /// Processes whose responsible process is `root` (how Activity Monitor groups them).
     static func processesResponsible(to root: pid_t) -> [pid_t] {
         guard let responsibleFor else { return [] }
-        let count = proc_listallpids(nil, 0)
-        var pids = [pid_t](repeating: 0, count: Int(count) + 64)
-        let filled = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        return pids.prefix(Int(max(0, filled))).filter { $0 > 0 && $0 != root && responsibleFor($0) == root }
+        // proc_listallpids returns a byte count, not a pid count. Treating it
+        // as a count allocates and scans four times as many entries as needed.
+        let stride = MemoryLayout<pid_t>.stride
+        let byteCount = proc_listallpids(nil, 0)
+        guard byteCount > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(byteCount) / stride + 64)
+        let filledBytes = proc_listallpids(&pids, Int32(pids.count * stride))
+        guard filledBytes > 0 else { return [] }
+        return pids.prefix(Int(filledBytes) / stride).filter { $0 > 0 && $0 != root && responsibleFor($0) == root }
     }
 
     static func processName(_ pid: pid_t) -> String {
